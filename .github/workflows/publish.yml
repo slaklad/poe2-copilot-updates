@@ -1,4 +1,4 @@
-name: Anexar atualização assinada 0.3.1
+name: Publicar atualização assinada 0.3.1
 on:
   push:
     branches: [main]
@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
   upload:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
       - name: Conferir arquivos e anexar ao rascunho
@@ -32,3 +32,12 @@ jobs:
             if gh api "$release" --jq '.assets[].name' | grep -Fxq "$file"; then continue; fi
             curl --fail-with-body -sS -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary "@$file" "https://uploads.github.com/$release/assets?name=$file" -o /dev/null
           done
+          gh api "$release" > draft.json
+          jq -e '.draft and .tag_name == "v0.3.1" and (.assets | length == 3)' draft.json
+          jq -r '.assets[] | [(.digest | ltrimstr("sha256:")), .name] | join("  ")' draft.json | sort > uploaded
+          sort checksums | diff - uploaded
+          gh api -X PATCH "$release" -F draft=false -f make_latest=true -f target_commitish="$GITHUB_SHA" --jq .html_url
+          for file in "${files[@]}"; do
+            curl -fsSL --retry 4 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$file" -o "$file"
+          done
+          sha256sum -c checksums
