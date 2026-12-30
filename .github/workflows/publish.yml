@@ -1,0 +1,34 @@
+name: Anexar atualização assinada 0.3.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Conferir arquivos e anexar ao rascunho
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release="repos/$GITHUB_REPOSITORY/releases/504466144"
+          test "$(gh api "$release" --jq .draft)" = true
+          cat >checksums <<'EOF'
+          33c14338790456423fa2d191000a738bb07e0e0247d5b6ca638e6e104e6f668f  Instalar-PoE2-Copilot-0.3.1-x64.exe
+          5b6942b96d59c0b652e1f08b40b84f8311382a8c1d63c225da9c97aa03e34a5f  Instalar-PoE2-Copilot-0.3.1-x64.exe.sig
+          d19b67156ed587d5448717e8e558cd6658a12873e1590a133512cd3c5ba1b681  latest.json
+          EOF
+          files=(Instalar-PoE2-Copilot-0.3.1-x64.exe{,.sig} latest.json)
+          for file in "${files[@]}"; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$file"
+          done
+          sha256sum -c checksums
+          for file in "${files[@]}"; do
+            if gh api "$release" --jq '.assets[].name' | grep -Fxq "$file"; then continue; fi
+            curl --fail-with-body -sS -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary "@$file" "https://uploads.github.com/$release/assets?name=$file" -o /dev/null
+          done
